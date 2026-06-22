@@ -100,6 +100,26 @@ public final class GameSession {
         gameOverTitle = DEFAULT_GAME_OVER_TITLE;
     }
 
+    public void enterModeSelect() {
+        gameState = GameState.MODE_SELECT;
+    }
+
+    public void enterStartMenu() {
+        gameState = GameState.START_MENU;
+    }
+
+    public void enterTournamentSetup() {
+        gameState = GameState.TOURNAMENT_SETUP;
+    }
+
+    public void enterTournamentIntermission() {
+        gameState = GameState.TOURNAMENT_INTERMISSION;
+    }
+
+    public void enterTournamentResults() {
+        gameState = GameState.TOURNAMENT_RESULTS;
+    }
+
     public void pause() {
         if (gameState == GameState.PLAYING) {
             gameState = GameState.PAUSED;

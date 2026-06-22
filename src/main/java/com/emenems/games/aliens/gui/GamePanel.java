@@ -68,7 +68,11 @@ public class GamePanel extends JPanel {
         hudRenderer.drawWaveMessage(g, state);
         entityRenderer.drawHitFeedback(g, state);
         menuRenderer.drawPausedOverlay(g, state);
+        menuRenderer.drawModeSelect(g, state);
         menuRenderer.drawStartMenu(g, state);
+        menuRenderer.drawTournamentSetup(g, state);
+        menuRenderer.drawTournamentIntermission(g, state);
+        menuRenderer.drawTournamentResults(g, state);
         menuRenderer.drawGameOver(g, state);
         Toolkit.getDefaultToolkit().sync();
     }

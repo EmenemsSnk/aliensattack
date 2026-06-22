@@ -6,9 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.emenems.games.aliens.GameConstants;
+import com.emenems.games.aliens.GameMode;
 import com.emenems.games.aliens.GameRules;
 import com.emenems.games.aliens.GameSession;
 import com.emenems.games.aliens.GameState;
+import com.emenems.games.aliens.TournamentMenuState;
 import com.emenems.games.aliens.audio.ArcadeSoundPlayer;
 import com.emenems.games.aliens.gamemachines.Alien;
 import com.emenems.games.aliens.gamemachines.AlienExplosion;
@@ -576,6 +578,41 @@ class GameControllerTest {
     }
 
     @Test
+    void gameOverRepeatOptionRestartsSameGame() {
+        Spaceship spaceship = new Spaceship(startX(), startY());
+        List<Alien> aliens = new ArrayList<>();
+        GameController controller = new GameController(
+            spaceship, new ArrayList<>(), new ArrayList<>(), aliens, null, new Random(), new SilentSoundPlayer()
+        );
+        startPlaying(controller);
+        enterGameOverBySpaceshipCollisions(controller, aliens, spaceship);
+
+        assertEquals(GameState.GAME_OVER, controller.getGameState());
+        assertEquals(0, controller.getGameOverIndex());
+
+        controller.handleKeyPressed(KeyEvent.VK_ENTER);
+
+        assertEquals(GameState.PLAYING, controller.getGameState());
+        assertEquals(GameMode.SINGLE_PLAYER, controller.getCurrentMode());
+    }
+
+    @Test
+    void gameOverNewGameOptionReturnsToModeSelect() {
+        Spaceship spaceship = new Spaceship(startX(), startY());
+        List<Alien> aliens = new ArrayList<>();
+        GameController controller = new GameController(
+            spaceship, new ArrayList<>(), new ArrayList<>(), aliens, null, new Random(), new SilentSoundPlayer()
+        );
+        startPlaying(controller);
+        enterGameOverBySpaceshipCollisions(controller, aliens, spaceship);
+
+        controller.handleKeyPressed(KeyEvent.VK_RIGHT);
+        controller.handleKeyPressed(KeyEvent.VK_ENTER);
+
+        assertEquals(GameState.MODE_SELECT, controller.getGameState());
+    }
+
+    @Test
     void enterDoesNotStartWithoutSelectedProfile() {
         GameController controller = newController(new ArrayList<>(), new ArrayList<>());
 
@@ -583,6 +620,144 @@ class GameControllerTest {
 
         assertEquals(GameState.START_MENU, controller.getGameState());
         assertEquals("Create or select a profile first", controller.getProfileMenuState().message());
+    }
+
+    @Test
+    void escapeFromStartMenuReturnsToModeSelect() {
+        GameController controller = newController(new ArrayList<>(), new ArrayList<>());
+
+        controller.handleKeyPressed(KeyEvent.VK_ESCAPE);
+
+        assertEquals(GameState.MODE_SELECT, controller.getGameState());
+    }
+
+    @Test
+    void modeSelectConfirmingSinglePlayerOpensProfileMenu() {
+        GameController controller = newController(new ArrayList<>(), new ArrayList<>());
+        controller.handleKeyPressed(KeyEvent.VK_ESCAPE);
+
+        controller.handleKeyPressed(KeyEvent.VK_ENTER);
+
+        assertEquals(GameState.START_MENU, controller.getGameState());
+        assertEquals(GameMode.SINGLE_PLAYER, controller.getCurrentMode());
+    }
+
+    @Test
+    void modeSelectChoosingTournamentEntersSetup() {
+        GameController controller = newController(new ArrayList<>(), new ArrayList<>());
+        controller.handleKeyPressed(KeyEvent.VK_ESCAPE);
+
+        controller.handleKeyPressed(KeyEvent.VK_RIGHT);
+        controller.handleKeyPressed(KeyEvent.VK_ENTER);
+
+        assertEquals(GameState.TOURNAMENT_SETUP, controller.getGameState());
+        assertEquals(GameMode.TOURNAMENT, controller.getCurrentMode());
+        assertEquals(TournamentMenuState.Phase.PICK_COUNT, controller.getTournamentMenuState().setupPhase());
+    }
+
+    @Test
+    void tournamentSetupCompletesToIntermissionForFirstPlayer() {
+        GameController controller = newController(new ArrayList<>(), new ArrayList<>());
+
+        enterTournamentSetup(controller, 2, "Alice", "Bob");
+
+        assertEquals(GameState.TOURNAMENT_INTERMISSION, controller.getGameState());
+        assertEquals("Alice", controller.getTournamentMenuState().currentPlayerName());
+        assertEquals(1, controller.getTournamentMenuState().currentPlayerNumber());
+    }
+
+    @Test
+    void escapeDuringTournamentSetupReturnsToModeSelect() {
+        GameController controller = newController(new ArrayList<>(), new ArrayList<>());
+        controller.handleKeyPressed(KeyEvent.VK_ESCAPE);
+        controller.handleKeyPressed(KeyEvent.VK_RIGHT);
+        controller.handleKeyPressed(KeyEvent.VK_ENTER);
+
+        controller.handleKeyPressed(KeyEvent.VK_ESCAPE);
+
+        assertEquals(GameState.MODE_SELECT, controller.getGameState());
+        assertEquals(GameMode.SINGLE_PLAYER, controller.getCurrentMode());
+    }
+
+    @Test
+    void tournamentRunsEachPlayerThenShowsResults() {
+        Spaceship spaceship = new Spaceship(startX(), startY());
+        List<Alien> aliens = new ArrayList<>();
+        GameController controller = new GameController(
+            spaceship, new ArrayList<>(), new ArrayList<>(), aliens, null, new Random(1), new SilentSoundPlayer()
+        );
+        enterTournamentSetup(controller, 2, "Alice", "Bob");
+
+        controller.handleKeyPressed(KeyEvent.VK_ENTER);
+        assertEquals(GameState.PLAYING, controller.getGameState());
+
+        enterGameOverBySpaceshipCollisions(controller, aliens, spaceship);
+        assertEquals(GameState.TOURNAMENT_INTERMISSION, controller.getGameState());
+        assertEquals("Bob", controller.getTournamentMenuState().currentPlayerName());
+
+        controller.handleKeyPressed(KeyEvent.VK_ENTER);
+        assertEquals(GameState.PLAYING, controller.getGameState());
+
+        enterGameOverBySpaceshipCollisions(controller, aliens, spaceship);
+        assertEquals(GameState.TOURNAMENT_RESULTS, controller.getGameState());
+        assertEquals(2, controller.getTournamentMenuState().standings().size());
+
+        controller.handleKeyPressed(KeyEvent.VK_RIGHT);
+        controller.handleKeyPressed(KeyEvent.VK_ENTER);
+        assertEquals(GameState.MODE_SELECT, controller.getGameState());
+        assertEquals(GameMode.SINGLE_PLAYER, controller.getCurrentMode());
+    }
+
+    @Test
+    void tournamentResultsRepeatRestartsWithSamePlayers() {
+        Spaceship spaceship = new Spaceship(startX(), startY());
+        List<Alien> aliens = new ArrayList<>();
+        GameController controller = new GameController(
+            spaceship, new ArrayList<>(), new ArrayList<>(), aliens, null, new Random(1), new SilentSoundPlayer()
+        );
+        enterTournamentSetup(controller, 2, "Alice", "Bob");
+        controller.handleKeyPressed(KeyEvent.VK_ENTER);
+        enterGameOverBySpaceshipCollisions(controller, aliens, spaceship);
+        controller.handleKeyPressed(KeyEvent.VK_ENTER);
+        enterGameOverBySpaceshipCollisions(controller, aliens, spaceship);
+
+        assertEquals(GameState.TOURNAMENT_RESULTS, controller.getGameState());
+
+        controller.handleKeyPressed(KeyEvent.VK_ENTER);
+
+        assertEquals(GameState.TOURNAMENT_INTERMISSION, controller.getGameState());
+        assertEquals(GameMode.TOURNAMENT, controller.getCurrentMode());
+        assertEquals("Alice", controller.getTournamentMenuState().currentPlayerName());
+        assertEquals(1, controller.getTournamentMenuState().currentPlayerNumber());
+        assertTrue(controller.getTournamentMenuState().standings().isEmpty());
+    }
+
+    @Test
+    void tournamentGameOverDoesNotUpdateProfiles() {
+        Spaceship spaceship = new Spaceship(startX(), startY());
+        List<Alien> aliens = new ArrayList<>();
+        CountingProfileStore profileStore = new CountingProfileStore(List.of(new PlayerProfile("Player", 0)), false);
+        GameController controller = new GameController(
+            spaceship,
+            new ArrayList<>(),
+            new ArrayList<>(),
+            aliens,
+            new ArrayList<>(),
+            new ArrayList<>(),
+            null,
+            new Random(1),
+            new SilentSoundPlayer(),
+            profileStore
+        );
+        controller.replaceProfilesForTesting(profileStore.loadProfiles());
+
+        enterTournamentSetup(controller, 2, "Alice", "Bob");
+        controller.handleKeyPressed(KeyEvent.VK_ENTER);
+        enterGameOverBySpaceshipCollisions(controller, aliens, spaceship);
+
+        assertEquals(GameState.TOURNAMENT_INTERMISSION, controller.getGameState());
+        assertEquals(0, profileStore.saveCalls);
+        assertFalse(controller.getProfileMenuState().newBestScore());
     }
 
     @Test
@@ -2506,6 +2681,20 @@ class GameControllerTest {
     private void typeProfileName(GameController controller, String name) {
         for (int index = 0; index < name.length(); index++) {
             controller.handleKeyPressed(KeyEvent.VK_UNDEFINED, name.charAt(index));
+        }
+    }
+
+    private void enterTournamentSetup(GameController controller, int playerCount, String... names) {
+        controller.handleKeyPressed(KeyEvent.VK_ESCAPE);
+        controller.handleKeyPressed(KeyEvent.VK_RIGHT);
+        controller.handleKeyPressed(KeyEvent.VK_ENTER);
+        controller.handleKeyPressed(KeyEvent.VK_UNDEFINED, (char) ('0' + playerCount));
+        controller.handleKeyPressed(KeyEvent.VK_ENTER);
+        for (String name : names) {
+            for (int index = 0; index < name.length(); index++) {
+                controller.handleKeyPressed(KeyEvent.VK_UNDEFINED, name.charAt(index));
+            }
+            controller.handleKeyPressed(KeyEvent.VK_ENTER);
         }
     }
 

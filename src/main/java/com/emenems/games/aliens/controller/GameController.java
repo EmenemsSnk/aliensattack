@@ -1,9 +1,12 @@
 package com.emenems.games.aliens.controller;
 
 import com.emenems.games.aliens.GameConstants;
+import com.emenems.games.aliens.GameMode;
 import com.emenems.games.aliens.GameRules;
 import com.emenems.games.aliens.GameSession;
 import com.emenems.games.aliens.GameState;
+import com.emenems.games.aliens.TournamentMenuState;
+import com.emenems.games.aliens.TournamentSession;
 import com.emenems.games.aliens.audio.ArcadeSoundPlayer;
 import com.emenems.games.aliens.gamemachines.Alien;
 import com.emenems.games.aliens.gamemachines.AlienExplosion;
@@ -55,7 +58,12 @@ public class GameController implements ActionListener {
     private final ArcadeSoundPlayer soundPlayer;
     private final ProfileManager profileManager;
     private final GameSession session = new GameSession();
+    private final TournamentSession tournament = new TournamentSession();
     private final Set<Integer> pressedMovementKeys = new HashSet<>();
+    private GameMode currentMode = GameMode.SINGLE_PLAYER;
+    private int modeSelectIndex;
+    private int gameOverIndex;
+    private int tournamentResultsIndex;
     private Timer timer;
     private int playerFireCooldownTicks;
     private boolean spacePressed;
@@ -213,6 +221,7 @@ public class GameController implements ActionListener {
 
     public void initialize() {
         profileManager.loadProfiles();
+        session.enterModeSelect();
         generateSpaceObjects();
         updatePanelState();
         gamePanel.addKeyListener(new KeyAdapter() {
@@ -263,18 +272,113 @@ public class GameController implements ActionListener {
 
     void handleKeyPressed(int keyCode, char keyChar) {
         switch (session.getGameState()) {
+            case MODE_SELECT -> handleModeSelectKeyPressed(keyCode, keyChar);
             case START_MENU -> handleStartMenuKeyPressed(keyCode, keyChar);
-            case GAME_OVER -> {
+            case TOURNAMENT_SETUP -> handleTournamentSetupKeyPressed(keyCode, keyChar);
+            case TOURNAMENT_INTERMISSION -> {
                 if (keyCode == KeyEvent.VK_ENTER) {
-                    restartGame();
+                    startTournamentRound();
                 }
             }
+            case TOURNAMENT_RESULTS -> handleTournamentResultsKeyPressed(keyCode);
+            case GAME_OVER -> handleGameOverKeyPressed(keyCode);
             case PAUSED -> {
                 if (keyCode == KeyEvent.VK_P) {
                     resumeGame();
                 }
             }
             case PLAYING -> handlePlayingKeyPressed(keyCode);
+        }
+    }
+
+    private void handleModeSelectKeyPressed(int keyCode, char keyChar) {
+        if (keyCode == KeyEvent.VK_LEFT || keyChar == '1') {
+            modeSelectIndex = 0;
+        } else if (keyCode == KeyEvent.VK_RIGHT || keyChar == '2') {
+            modeSelectIndex = 1;
+        } else if (keyCode == KeyEvent.VK_ENTER) {
+            confirmModeSelection();
+            return;
+        }
+        updatePanelState();
+        repaintGamePanel();
+    }
+
+    private void confirmModeSelection() {
+        if (modeSelectIndex == 1) {
+            currentMode = GameMode.TOURNAMENT;
+            tournament.begin();
+            session.enterTournamentSetup();
+        } else {
+            currentMode = GameMode.SINGLE_PLAYER;
+            session.enterStartMenu();
+        }
+        updatePanelState();
+        repaintGamePanel();
+    }
+
+    private void handleTournamentSetupKeyPressed(int keyCode, char keyChar) {
+        TournamentSession.SetupSignal signal = tournament.handleSetupKeyPressed(keyCode, keyChar);
+        switch (signal) {
+            case COMPLETED -> session.enterTournamentIntermission();
+            case CANCELLED -> returnToModeSelect();
+            case NONE -> { }
+        }
+        updatePanelState();
+        repaintGamePanel();
+    }
+
+    private void returnToModeSelect() {
+        tournament.reset();
+        currentMode = GameMode.SINGLE_PLAYER;
+        modeSelectIndex = 0;
+        session.enterModeSelect();
+        updatePanelState();
+        repaintGamePanel();
+    }
+
+    private void startTournamentRound() {
+        startNewRun();
+        soundPlayer.startBackgroundMusic();
+        repaintGamePanel();
+    }
+
+    private void handleTournamentResultsKeyPressed(int keyCode) {
+        if (keyCode == KeyEvent.VK_LEFT) {
+            tournamentResultsIndex = 0;
+            updatePanelState();
+            repaintGamePanel();
+        } else if (keyCode == KeyEvent.VK_RIGHT) {
+            tournamentResultsIndex = 1;
+            updatePanelState();
+            repaintGamePanel();
+        } else if (keyCode == KeyEvent.VK_ENTER) {
+            if (tournamentResultsIndex == 0) {
+                tournament.restartWithSamePlayers();
+                session.enterTournamentIntermission();
+                updatePanelState();
+                repaintGamePanel();
+            } else {
+                returnToModeSelect();
+            }
+        }
+    }
+
+    private void handleGameOverKeyPressed(int keyCode) {
+        if (keyCode == KeyEvent.VK_LEFT) {
+            gameOverIndex = 0;
+            updatePanelState();
+            repaintGamePanel();
+        } else if (keyCode == KeyEvent.VK_RIGHT) {
+            gameOverIndex = 1;
+            updatePanelState();
+            repaintGamePanel();
+        } else if (keyCode == KeyEvent.VK_ENTER) {
+            if (gameOverIndex == 1) {
+                returnToModeSelect();
+            } else {
+                restartGame();
+            }
         }
     }
 
@@ -287,7 +391,9 @@ public class GameController implements ActionListener {
             return;
         }
 
-        if (keyCode == KeyEvent.VK_ENTER) {
+        if (keyCode == KeyEvent.VK_ESCAPE) {
+            returnToModeSelect();
+        } else if (keyCode == KeyEvent.VK_ENTER) {
             startGame();
         } else if (keyCode == KeyEvent.VK_N) {
             profileManager.beginProfileInput();
@@ -382,12 +488,12 @@ public class GameController implements ActionListener {
         powerUps.forEach(PowerUp::move);
         fireAlienMissileIfReady();
         checkCollisions();
-        if (session.getGameState() == GameState.GAME_OVER) {
+        if (session.getGameState() != GameState.PLAYING) {
             updatePanelState();
             return;
         }
         checkAlienInvasion();
-        if (session.getGameState() == GameState.GAME_OVER) {
+        if (session.getGameState() != GameState.PLAYING) {
             updatePanelState();
             return;
         }
@@ -541,6 +647,26 @@ public class GameController implements ActionListener {
         return profileManager.buildMenuState();
     }
 
+    GameMode getCurrentMode() {
+        return currentMode;
+    }
+
+    TournamentMenuState getTournamentMenuState() {
+        return tournament.buildMenuState();
+    }
+
+    int getModeSelectIndex() {
+        return modeSelectIndex;
+    }
+
+    int getGameOverIndex() {
+        return gameOverIndex;
+    }
+
+    int getTournamentResultsIndex() {
+        return tournamentResultsIndex;
+    }
+
     void replaceProfilesForTesting(List<PlayerProfile> testProfiles) {
         profileManager.replaceProfilesForTesting(testProfiles);
     }
@@ -633,7 +759,12 @@ public class GameController implements ActionListener {
                 session.getSpeedBoostTicks(),
                 session.getComboMultiplier(),
                 session.getComboTicks(),
-                profileManager.buildMenuState()
+                profileManager.buildMenuState(),
+                currentMode,
+                modeSelectIndex,
+                gameOverIndex,
+                tournamentResultsIndex,
+                tournament.buildMenuState()
             ));
         }
     }
@@ -678,8 +809,12 @@ public class GameController implements ActionListener {
     }
 
     private void resetSession() {
-        session.startOrRestart();
         profileManager.onNewGameStarted();
+        startNewRun();
+    }
+
+    private void startNewRun() {
+        session.startOrRestart();
         spaceship.moveTo(
             (GameConstants.PANEL_WIDTH - GameConstants.COMPONENT_SIZE) / 2,
             GameConstants.PANEL_HEIGHT - GameConstants.COMPONENT_SIZE - GameConstants.SPACESHIP_START_BOTTOM_MARGIN
@@ -699,7 +834,23 @@ public class GameController implements ActionListener {
             .anyMatch(alien -> alien.getY() + GameConstants.COMPONENT_SIZE >= GameConstants.PANEL_HEIGHT);
         if (alienReachedBottom) {
             session.enterAlienInvasionGameOver();
-            clearInputAndStopMusic();
+            handleRunEnded();
+        }
+    }
+
+    private void handleRunEnded() {
+        clearInputAndStopMusic();
+        if (currentMode == GameMode.TOURNAMENT) {
+            tournament.recordScore(session.getScore());
+            if (tournament.hasNextPlayer()) {
+                tournament.advance();
+                session.enterTournamentIntermission();
+            } else {
+                tournamentResultsIndex = 0;
+                session.enterTournamentResults();
+            }
+        } else {
+            gameOverIndex = 0;
             profileManager.onGameOverScoreUpdate(session.getScore());
         }
     }
@@ -817,8 +968,7 @@ public class GameController implements ActionListener {
         session.loseLife();
         soundPlayer.playLifeLoss();
         if (session.getGameState() == GameState.GAME_OVER) {
-            clearInputAndStopMusic();
-            profileManager.onGameOverScoreUpdate(session.getScore());
+            handleRunEnded();
         }
     }
 
